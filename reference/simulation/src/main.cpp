@@ -74,12 +74,13 @@ struct RunBenchmarkOptions {
     bool verbose;
     int image_count;
     int batching;
+    string data_dir;
 };
 
 template<typename TargetType, typename AccumulatorType>
 int run_benchmark(RunBenchmarkOptions options) {
 
-    auto & [ verbose, image_count, batching ] = options;
+    auto & [ verbose, image_count, batching, data_dir ] = options;
 
     cout << "Loading data..." << endl;
 
@@ -87,12 +88,12 @@ int run_benchmark(RunBenchmarkOptions options) {
         -1, // scale
         -1  // zero_point
     };
-    auto layers = parse_quantized<TargetType, AccumulatorType>("/home/maxim/Documents/Uni/BA/bachelor-thesis/reference/training/Alexnet_qonnx.onnx", batching, quant_args);
+    auto layers = parse_quantized<TargetType, AccumulatorType>(options.data_dir + "/Alexnet_qonnx.onnx", batching, quant_args);
     assert(quant_args.scale != -1);
     assert(quant_args.zero_point != -1);
 
-    Matrix<TargetType> input_data = parse_quantized_matrix<float, TargetType>("/home/maxim/Documents/Uni/BA/bachelor-thesis/reference/training/export/cifar-10/x_test.npy", quant_args.scale, quant_args.zero_point);
-    Matrix<TargetType> output_data = parse_matrix<float, TargetType>("/home/maxim/Documents/Uni/BA/bachelor-thesis/reference/training/export/cifar-10/y_test.npy");
+    Matrix<TargetType> input_data = parse_quantized_matrix<float, TargetType>(options.data_dir + "/export/cifar-10/x_test.npy", quant_args.scale, quant_args.zero_point);
+    Matrix<TargetType> output_data = parse_matrix<float, TargetType>(options.data_dir + "/export/cifar-10/y_test.npy");
 
     assert(input_data.shape()[0] == output_data.shape()[0]);
     if (image_count == -1) {
@@ -206,6 +207,11 @@ int main(int argc, char* argv[]) {
         .help("amount of images to process")
         .scan<'i', int>();
 
+    const char* train_path = getenv("PRJ_TRAIN_PATH");
+    parser.add_argument("-d", "--data-dir")
+        .default_value(string(train_path ? train_path : "reference/training"))
+        .help("folder containing Alexnet_qonnx.onnx and export/cifar-10");
+
     parser.add_argument("--verbose")
         .help("increase output verbosity")
         .default_value(false)
@@ -224,7 +230,8 @@ int main(int argc, char* argv[]) {
     RunBenchmarkOptions options = {
         .verbose = parser.get<bool>("verbose"),
         .image_count = parser.get<int>("image-count"),
-        .batching = parser.get<int>("batching")
+        .batching = parser.get<int>("batching"),
+        .data_dir = parser.get<string>("data-dir")
     };
 
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {

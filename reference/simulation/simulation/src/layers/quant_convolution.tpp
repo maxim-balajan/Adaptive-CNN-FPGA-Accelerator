@@ -74,7 +74,7 @@ const Matrix<T>& QuantConvolution<T, ACC>::calc(const Matrix<T>& input) {
                                     if ((x_id + kx_id < 0) || (y_id + ky_id < 0)) {
                                         tmp += convert_data<float, ACC>(0.0f);
                                     } 
-                                    else if ((x_id + kx_id > input.shape()[2] - kernel.shape()[2] + padding) || (y_id + ky_id > input.shape()[3] - kernel.shape()[3] + padding)) {
+                                    else if ((x_id + kx_id >= input.shape()[2]) || (y_id + ky_id >= input.shape()[3])) {
                                         tmp += convert_data<float, ACC>(0.0f);
                                     }
                                     else {
@@ -102,7 +102,8 @@ const Matrix<T>& QuantConvolution<T, ACC>::calc(const Matrix<T>& input) {
                 {
                     for (size_t outch_id = 0; outch_id < output_buffer.shape()[1]; outch_id++)
                     {
-                        ACC res = t[{batch_id, outch_id, x_id, y_id}] >> s_x_shift;
+                        // the parser merges the ReLU that follows every convolution into this layer
+                        ACC res = relu_ACC(t[{batch_id, outch_id, x_id, y_id}] >> s_x_shift);
 
                         output_buffer[{batch_id, outch_id, x_id, y_id}] = convert_data<ACC, T>(res);
                     }
