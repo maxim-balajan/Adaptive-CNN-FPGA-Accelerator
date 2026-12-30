@@ -12,3 +12,5 @@ data
 verification
 sim_1/*/vunit_out
 AlexNet-Layers/*
+sim_1/top_level/generated
+sim_1/top_level/__pycache__

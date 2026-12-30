@@ -10,11 +10,11 @@ from torch.utils.data import DataLoader
 import torch.multiprocessing as mp
 
 import onnx
-from onnx2pytorch import ConvertModel
 
 import brevitas.nn as qnn
 import brevitas.onnx as bo
 from brevitas.core.quant import QuantType
+from brevitas.inject.enum import FloatToIntImplType
 import torch.nn.functional as F
 
 from PerInputChanClampedConv2d import PerInChanClampedQuantConv2d
@@ -24,6 +24,11 @@ import numpy as np
 
 import argparse
 import time
+
+class Int8ActTruncated(Int8ActPerTensorFixedPoint):
+    """Truncates the output of a layer instead of rounding it, because the hardware only shifts to the right"""
+    float_to_int_impl_type = FloatToIntImplType.FLOOR
+
 
 class QuantAlexNet(nn.Module):
     
@@ -35,53 +40,53 @@ class QuantAlexNet(nn.Module):
         self.features_groups = nn.Sequential(
             qnn.QuantIdentity(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
             PerInChanClampedQuantConv2d(3, 96, 11, stride=4, groups=1),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2),
 
             PerInChanClampedQuantConv2d(96, 256, 5, padding=2, groups=12),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2),
     
             PerInChanClampedQuantConv2d(256, 384, 3, padding=1, bias=False, groups=16),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             
             PerInChanClampedQuantConv2d(384, 384, 3, padding=1, bias=False, groups=16),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             
             PerInChanClampedQuantConv2d(384, 256, 3, padding=1, bias=False, groups=16),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2)  
         )
 
         self.features = nn.Sequential(
             qnn.QuantIdentity(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
             qnn.QuantConv2d(3, 96, 11, 4, weight_quant=Int8WeightPerTensorFixedPoint, bias=False, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2),
             
             qnn.QuantConv2d(96, 256, 5, 1, 2, weight_quant=Int8WeightPerTensorFixedPoint, bias=False, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2),
 
             qnn.QuantConv2d(256, 384, 3, 1, 1, weight_quant=Int8WeightPerTensorFixedPoint, bias=False, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             
             qnn.QuantConv2d(384, 384, 3, 1, 1, weight_quant=Int8WeightPerTensorFixedPoint, bias=False, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             
             qnn.QuantConv2d(384, 256, 3, 1, 1, weight_quant=Int8WeightPerTensorFixedPoint, bias=False, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.MaxPool2d(3, 2)  
         )
 
         self.classifier = nn.Sequential(
             nn.Dropout(),
             qnn.QuantLinear(256 * 6 * 6, 4096, bias=False, weight_quant=Int8WeightPerTensorFixedPoint, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
             nn.Dropout(),
             qnn.QuantLinear(4096, 4096, bias=False, weight_quant=Int8WeightPerTensorFixedPoint, weight_bit_width=8),
-            qnn.QuantReLU(act_quant=Int8ActPerTensorFixedPoint, bit_width=8, return_quant_tensor=True),
-            qnn.QuantLinear(4096, 1000, output_quant=Int8ActPerTensorFixedPoint, bias=False, weight_quant=Int8WeightPerTensorFixedPoint, weight_bit_width=8),
+            qnn.QuantReLU(act_quant=Int8ActTruncated, bit_width=8, return_quant_tensor=True),
+            qnn.QuantLinear(4096, 1000, output_quant=Int8ActTruncated, bias=False, weight_quant=Int8WeightPerTensorFixedPoint, weight_bit_width=8),
         )
         
     def forward(self, x):
@@ -106,6 +111,8 @@ def parse_arguments():
                     default=80)
     parser.add_argument("--output", "-o", help="The location in which the model is stored in",
                     default=f"{os.environ['PRJ_TRAIN_PATH']}/Alexnet_qonnx.onnx")
+    parser.add_argument("--gpu", help="If explicitly given, training and inference run on the GPU",
+                    action="store_true")
     args = parser.parse_args()
     
     return args
@@ -123,8 +130,8 @@ def get_data(args):
     validation_set = CIFAR10(root=f"{os.environ['PRJ_TRAIN_PATH']}/data", train=False, transform=transform, download=True)
 
     # Create data loaders
-    training_loader = DataLoader(training_set, batch_size=int(args.batch), shuffle=True)
-    validation_loader = DataLoader(validation_set, batch_size=int(args.batch), shuffle=False)
+    training_loader = DataLoader(training_set, batch_size=int(args.batch), shuffle=True, num_workers=4 if args.gpu else 0)
+    validation_loader = DataLoader(validation_set, batch_size=int(args.batch), shuffle=False, num_workers=4 if args.gpu else 0)
 
     # Report split sizes
     print('Training set has {} instances'.format(len(training_set)))
@@ -138,7 +145,7 @@ def train(model, args, training_loader, validation_loader):
     loss_fn = nn.CrossEntropyLoss()
     optimizer = torch.optim.SGD(model.parameters(), lr=0.001)
 
-    use_gpu = False
+    use_gpu = args.gpu
 
     def train_one_epoch(epoch_index, training_loader, use_gpu):
         running_loss = 0.
@@ -212,11 +219,13 @@ def train(model, args, training_loader, validation_loader):
         # Track best performance, and save the model's state
         if avg_vloss < best_vloss:
             best_vloss = avg_vloss
+            os.makedirs(f"{os.environ['PRJ_TRAIN_PATH']}/runs", exist_ok=True)
+            torch.save(model.state_dict(), f"{os.environ['PRJ_TRAIN_PATH']}/runs/best.pt")
 
         epoch_number += 1
 
 def inference(model, args, validation_loader, batch_amount):
-    use_gpu = False
+    use_gpu = args.gpu
     latency = 0.0
 
     total_correct = 0
@@ -258,13 +267,13 @@ def inference(model, args, validation_loader, batch_amount):
  
 def export_model(model, args):
     try:
-        return bo.export_qonnx(model, args=torch.randn(1, 3, 227, 227).to('cuda:0' if False else 'cpu'), export_path=args.output, opset_version=13)
+        return bo.export_qonnx(model, args=torch.randn(1, 3, 227, 227).to('cuda:0' if args.gpu else 'cpu'), export_path=args.output, opset_version=13)
     except Exception:
         out = ""
         while (not os.path.isfile):
             print("Directory given is not a file path!")
             out = input("Input new output path")
-        return bo.export_qonnx(model, args=torch.randn(1, 3, 227, 227).to('cuda:0' if False else 'cpu'), export_path=out, opset_version=13)
+        return bo.export_qonnx(model, args=torch.randn(1, 3, 227, 227).to('cuda:0' if args.gpu else 'cpu'), export_path=out, opset_version=13)
 
 
 
@@ -319,7 +328,7 @@ def main():
 
     model = QuantAlexNet(args.groups)
 
-    use_gpu = False
+    use_gpu = args.gpu
     if use_gpu:
         model = model.cuda()
         print("USE GPU")

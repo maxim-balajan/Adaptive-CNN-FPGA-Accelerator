@@ -170,29 +170,44 @@ if [ ! -f "$PYTHON_BIN" ]; then
     RESULT="FAILURE"
 else
 
-    if [[ ! -d "$ENV_NAME"  ||  -n "$1" ]]; then
+    # .installed only exists after a complete installation, an aborted one is repeated
+    if [[ ! -f "$ENV_NAME/.installed"  ||  -n "$1" ]]; then
         $PYTHON_BIN -m venv $ENV_NAME
         source $ENV_NAME/bin/activate
 
         echo "####################################################################"
         echo "# Upgrading pip...:"
         echo "####################################################################"
-        python -m pip install --upgrade pip
+        python -m pip install pip==26.3.1
         echo ""; echo ""
 
         echo "####################################################################"
         echo "# Installing required packages...:"
         echo "####################################################################"
-        python -m pip install torch==2.1.0 torchvision==0.16.0 torchaudio==2.1.0 --index-url https://download.pytorch.org/whl/cu121
-        python -m pip install onnx2pytorch
-        python -m pip install tensorboard
-        python -m pip install brevitas
-        python -m pip install matplotlib
-        python -m pip install numpy
-        python -m pip install ipykernel
-        python -m pip install pyyaml
-        python -m pip install onnx onnxruntime onnxoptimizer
-        python -m pip install vunit_hdl
+        # One call, so that pip checks all versions against each other (brevitas needs numpy <= 1.26.4 and setuptools < 70)
+        # Large temporary files stay inside of the virtual environment instead of /tmp
+        mkdir -p "$ENV_NAME/tmp"
+        # vunit_hdl is built from source and needs pkg_resources, which newer versions of setuptools do not have
+        echo "setuptools==69.5.1" > "$ENV_NAME/tmp/build_constraints.txt"
+        if TMPDIR="$PWD/$ENV_NAME/tmp" python -m pip install --build-constraint "$ENV_NAME/tmp/build_constraints.txt" \
+            setuptools==69.5.1 \
+            torch==2.5.1 torchvision==0.20.1 \
+            brevitas==0.11.0 \
+            numpy==1.26.4 \
+            onnx==1.17.0 onnxruntime==1.20.1 onnxoptimizer==0.3.13 \
+            tensorboard==2.18.0 \
+            matplotlib==3.9.4 \
+            ipykernel==6.29.5 \
+            pyyaml==6.0.1 \
+            vunit_hdl==4.7.0
+        then
+            touch "$ENV_NAME/.installed"
+        else
+            echo "# Installation of the required packages failed!"
+            rm -f "$ENV_NAME/.installed"
+            RESULT="FAILURE"
+        fi
+        rm -rf "$ENV_NAME/tmp"
         echo ""; echo ""
     else
         echo "####################################################################"
@@ -209,7 +224,6 @@ else
         echo "####################################################################"
         python -c "import torch;             print('# PyTorch version.....:', torch.__version__)"
         python -c "import tensorboard;       print('# Tensorboard version.:', tensorboard.__version__)"
-        python -c "import onnx2pytorch;      print('# Onnx2PyTorch version:', onnx2pytorch.__version__)"
         python -c "import brevitas;          print('# Brevitas version....:', brevitas.__version__)"
         python -c "import matplotlib as mpl; print('# Matplotlib version..:', mpl.__version__)"
         python -c "import numpy as np;       print('# Numpy version.......:', np.__version__)"
